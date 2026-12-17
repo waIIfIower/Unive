@@ -1,0 +1,21 @@
+{
+  "name": "unive-backend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "db:setup": "node --env-file-if-exists=.env scripts/database.js --impor",
+    "db:cek": "node --env-file-if-exists=.env scripts/database.js",
+    "storage:setup": "node --env-file-if-exists=.env scripts/storage.js",
+    "start": "node --env-file-if-exists=.env server.js",
+    "admin:set": "node --env-file-if-exists=.env scripts/admin.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.1",
+    "cookie-parser": "^1.4.7",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "mysql2": "^3.27.0",
+    "nodemailer": "^10.6.7"
+  }
+}
