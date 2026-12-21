@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="#006456">
+    <title>Unive</title>
+    <!-- Dua sisi buku membentuk huruf U. Lipatan di kanan menjadi penanda halaman. -->
+    <path d="M2 4l8 3v14c0 5 3 8 9 10v7C8 35 2 30 2 21z"/>
+    <path d="M38 4l-8 3v14c0 5-3 8-9 10v7c11-3 17-8 17-17z"/>
+    <path d="M13 2l7 3 7-3v18q0 5-7 8-7-3-7-8z" fill="#168779"/>
+    <path d="M22 4l5-2v12l-2.5-1.7L22 16z" fill="#f2b961"/>
+</svg>

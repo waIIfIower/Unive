@@ -33,3 +33,19 @@ export function bukaDatabase({ impor = false } = {}) {
 export function buatPool() {
     return mysql.createPool({ ...opsiDatabase(), connectionLimit: 4, queueLimit: 32 });
 }
+
+// Gunakan satu koneksi hingga seluruh perubahan berhasil atau dibatalkan.
+export async function transaksi(pool, pekerjaan) {
+    const db = await pool.getConnection();
+    try {
+        await db.beginTransaction();
+        const hasil = await pekerjaan(db);
+        await db.commit();
+        return hasil;
+    } catch (error) {
+        await db.rollback();
+        throw error;
+    } finally {
+        db.release();
+    }
+}

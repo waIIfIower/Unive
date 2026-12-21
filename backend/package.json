@@ -4,11 +4,16 @@
   "type": "module",
   "scripts": {
     "db:setup": "node --env-file-if-exists=.env scripts/database.js --impor",
+    "db:matkul": "node --env-file-if-exists=.env scripts/database.js --matkul",
     "db:cek": "node --env-file-if-exists=.env scripts/database.js",
     "storage:setup": "node --env-file-if-exists=.env scripts/storage.js",
     "start": "node --env-file-if-exists=.env server.js",
+    "admin:demo": "node --env-file-if-exists=.env scripts/admin-demo.js",
     "admin:set": "node --env-file-if-exists=.env scripts/admin.js",
-    "test": "node --test"
+    "test": "node --test test/*.test.js",
+    "demo:lokal": "node --env-file=.env server.js --demo-http",
+    "presentasi": "node --env-file=.env server.js --presentasi",
+    "admin:presentasi": "node --env-file=.env scripts/admin-demo.js --presentasi"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.1",

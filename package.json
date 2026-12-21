@@ -1,0 +1,22 @@
+{
+  "name": "unive",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:render": "npm --prefix backend ci --omit=dev && npm --prefix frontend ci --include=dev && npm run build",
+    "start": "node backend/server.js",
+    "demo:lokal": "npm run build && npm --prefix backend run demo:lokal",
+    "presentasi": "npm run build && npm --prefix backend run presentasi",
+    "build": "npm --prefix frontend run build",
+    "api": "npm --prefix backend start",
+    "dev": "npm --prefix frontend run dev",
+    "admin:presentasi": "npm --prefix backend run admin:presentasi --",
+    "admin:demo": "npm --prefix backend run admin:demo --",
+    "admin:set": "npm --prefix backend run admin:set --",
+    "db:setup": "npm --prefix backend run db:setup",
+    "db:matkul": "npm --prefix backend run db:matkul",
+    "db:cek": "npm --prefix backend run db:cek",
+    "storage:setup": "npm --prefix backend run storage:setup",
+    "test": "npm --prefix backend test"
+  }
+}

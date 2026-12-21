@@ -1,18 +1,4 @@
-// Gunakan satu koneksi hingga seluruh perubahan akun berhasil atau dibatalkan.
-export async function transaksi(pool, pekerjaan) {
-    const db = await pool.getConnection();
-    try {
-        await db.beginTransaction();
-        const hasil = await pekerjaan(db);
-        await db.commit();
-        return hasil;
-    } catch (error) {
-        await db.rollback();
-        throw error;
-    } finally {
-        db.release();
-    }
-}
+import { transaksi } from '../config/database.js';
 
 // Masukkan akun mahasiswa hanya jika pasangan prodi dan fakultas cocok.
 export async function daftar(db, data, hash) {
@@ -26,28 +12,30 @@ export async function daftar(db, data, hash) {
 
 // Hash kata sandi hanya digunakan oleh layanan login.
 export async function cariLogin(db, email) {
-    const [baris] = await db.execute(
-        'SELECT id, kata_sandi_hash FROM pengguna WHERE email_kampus = ?', [email]
+    const [[akun]] = await db.execute(
+        'SELECT id, kata_sandi_hash, peran, sudah_terverifikasi FROM pengguna WHERE email_kampus = ?', [email]
     );
-    return baris[0];
+    return akun;
 }
 
-// Kunci baris selama pengiriman atau pemeriksaan agar dua permintaan tidak memakai OTP yang sama.
+// Kunci baris selama pemeriksaan agar dua permintaan tidak memakai OTP yang sama.
 export async function kunciOtp(db, id) {
-    const [baris] = await db.execute(`
-        SELECT otp_hash, jumlah_percobaan_otp, otp_kedaluwarsa_pada > NOW() AS berlaku,
-               TIMESTAMPDIFF(SECOND, otp_terakhir_dikirim_pada, NOW()) AS jeda
+    const [[akun]] = await db.execute(`
+        SELECT tautan_bukti_sementara, sudah_terverifikasi, otp_hash,
+               jumlah_percobaan_otp, otp_kedaluwarsa_pada > NOW() AS berlaku
         FROM pengguna WHERE id = ? FOR UPDATE
     `, [id]);
-    return baris[0];
+    return akun;
 }
 
-// Waktu penerbitan dan kedaluwarsa menggunakan jam server MySQL yang sama.
-export async function simpanOtp(db, id, hash) {
-    await db.execute(`
+// Pemeriksaan jeda dan penerbitan kode dilakukan atomik dalam satu pernyataan.
+export async function simpanOtp(db, id, hash, jeda) {
+    const [hasil] = await db.execute(`
         UPDATE pengguna SET otp_hash = ?, otp_kedaluwarsa_pada = NOW() + INTERVAL 5 MINUTE,
-            jumlah_percobaan_otp = 0, otp_terakhir_dikirim_pada = NOW() WHERE id = ?
-    `, [hash, id]);
+            jumlah_percobaan_otp = 0, otp_terakhir_dikirim_pada = NOW()
+        WHERE id = ? AND (otp_hash IS NULL OR otp_terakhir_dikirim_pada <= NOW() - INTERVAL ? SECOND)
+    `, [hash, id, jeda]);
+    return hasil.affectedRows;
 }
 
 // Percobaan gagal harus tersimpan walaupun respons HTTP menolak verifikasi.
@@ -60,22 +48,36 @@ export async function catatKegagalan(db, id) {
 // Aktivasi email dan konsumsi kode dijalankan dalam satu operasi.
 export async function verifikasi(db, id) {
     await db.execute(`
-        UPDATE pengguna SET sudah_terverifikasi = TRUE, otp_hash = NULL,
+        UPDATE pengguna SET
+            status_verifikasi_prodi = IF(sudah_terverifikasi, status_verifikasi_prodi, 'BELUM_DIAJUKAN'),
+            alasan_keputusan = IF(sudah_terverifikasi, alasan_keputusan, NULL),
+            tautan_bukti_sementara = IF(sudah_terverifikasi, tautan_bukti_sementara, NULL),
+            sudah_terverifikasi = TRUE, otp_hash = NULL,
             otp_kedaluwarsa_pada = NULL, jumlah_percobaan_otp = 0 WHERE id = ?
     `, [id]);
 }
 
 // Baca ulang hak akses terkini. Jangan sertakan hash dan bukti privat dalam profil.
 export async function profil(db, id) {
-    const [baris] = await db.execute(`
+    const [[akun]] = await db.execute(`
         SELECT u.id, u.email_kampus, u.nim, u.nama_lengkap, u.tahun_angkatan,
-               u.peran, u.status_verifikasi_prodi, u.id_prodi, p.nama_prodi,
+               u.alasan_keputusan, u.peran, u.sudah_terverifikasi, u.status_verifikasi_prodi, u.id_prodi, p.nama_prodi,
                p.id_fakultas, f.nama_fakultas
         FROM pengguna u JOIN program_studi p ON p.id = u.id_prodi
         JOIN fakultas f ON f.id = p.id_fakultas
-        WHERE u.id = ? AND u.sudah_terverifikasi = TRUE
+        WHERE u.id = ?
     `, [id]);
-    return baris[0];
+    return akun;
+}
+
+// Admin demo harus memakai akun terpisah yang belum mengajukan verifikasi.
+export async function cariAdminDemo(db, email) {
+    const [[akun]] = await db.execute(`
+        SELECT id, email_kampus AS email FROM pengguna
+        WHERE email_kampus = ? AND peran = 'MAHASISWA' AND sudah_terverifikasi = FALSE
+        AND status_verifikasi_prodi = 'BELUM_DIAJUKAN'
+    `, [email]);
+    return akun;
 }
 
 // Operasi pengelola hanya melalui CLI. Kunci akun agar penetapan admin tidak berlomba.

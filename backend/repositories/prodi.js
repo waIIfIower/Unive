@@ -4,9 +4,9 @@ export async function daftarProdi(koneksi, idFakultas = null) {
         SELECT p.id, p.id_fakultas, p.kode_prodi, p.nama_prodi, p.jenjang, p.kampus, f.nama_fakultas
         FROM program_studi AS p
         JOIN fakultas AS f ON f.id = p.id_fakultas
-        WHERE (? IS NULL OR p.id_fakultas = ?)
+        ${idFakultas === null ? '' : 'WHERE p.id_fakultas = ?'}
         ORDER BY p.nama_prodi, p.jenjang, p.kampus
-    `, [idFakultas, idFakultas]);
+    `, idFakultas === null ? [] : [idFakultas]);
     return baris;
 }
 

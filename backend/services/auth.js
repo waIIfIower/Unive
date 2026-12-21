@@ -1,25 +1,12 @@
 import { createHmac, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
+import { bersihkan } from './berkas.js';
+import { transaksi } from '../config/database.js';
+import { KesalahanApi, idValid } from './validasi.js';
 import * as pengguna from '../repositories/pengguna.js';
 
 const scryptAsync = promisify(scrypt);
-
-// Kesalahan yang aman disampaikan kepada pemanggil API.
-export class KesalahanApi extends Error {
-    constructor(status, pesan) {
-        super(pesan);
-        this.status = status;
-    }
-}
-
-// Tolak ID pecahan, parameter berulang, dan nilai di luar rentang INT UNSIGNED.
-export function idValid(nilai) {
-    if (!['string', 'number'].includes(typeof nilai) ||
-        !/^[1-9]\d{0,9}$/.test(nilai) || Number(nilai) > 4294967295) {
-        throw new KesalahanApi(400, 'ID tidak valid.');
-    }
-    return Number(nilai);
-}
+const jedaOtp = 60;
 
 // Terima hanya email kampus dengan domain persis dan kata sandi yang utuh.
 function kredensial(data, domain) {
@@ -36,7 +23,7 @@ function kredensial(data, domain) {
 }
 
 // Gunakan garam unik per akun dan scrypt dengan batas memori eksplisit.
-async function hashSandi(sandi, garam) {
+function hashSandi(sandi, garam) {
     return scryptAsync(sandi, garam, 64, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 });
 }
 
@@ -45,25 +32,33 @@ function hashOtp(rahasia, nilai) {
     return createHmac('sha256', rahasia).update('otp:' + nilai).digest('hex');
 }
 
+// Akses demo hanya untuk mahasiswa yang belum mengaktifkan email resmi.
+function bolehDemo(akun) {
+    return akun.peran === 'MAHASISWA' && !akun.sudah_terverifikasi;
+}
+
+// Dalam demo tidak ada tantangan OTP atau perubahan status email.
+function hasilDemo(id) {
+    return { id_pengguna: id, mode_demo: true, perlu_otp: false };
+}
+
 // Bagikan dependensi database dan transport email pada seluruh alur akun.
-export function layananAuth({ pool, kirimOtp, rahasia, domain }) {
-    // Kegagalan SMTP membatalkan transaksi, termasuk perubahan kode sebelumnya.
+export function layananAuth({ pool, kirimOtp, rahasia, domain, storage, demo = false, adminDemo }) {
+    // Kegagalan pengiriman membatalkan transaksi, termasuk perubahan kode sebelumnya.
     async function terbitkan(db, id, email) {
         if (!kirimOtp) throw new KesalahanApi(503, 'Konfigurasi email belum lengkap.');
-        const akun = await pengguna.kunciOtp(db, id);
-        if (akun.otp_hash && akun.jeda < 60) {
-            throw new KesalahanApi(429, 'Tunggu 60 detik sejak pengiriman terakhir.');
-        }
         const kode = String(randomInt(1000000)).padStart(6, '0');
         const tantangan = randomBytes(32).toString('hex');
         const hash = hashOtp(rahasia, tantangan) + ':' + hashOtp(rahasia, tantangan + kode);
-        await pengguna.simpanOtp(db, id, hash);
+        if (!await pengguna.simpanOtp(db, id, hash, jedaOtp)) {
+            throw new KesalahanApi(429, 'Tunggu ' + jedaOtp + ' detik sejak pengiriman terakhir.');
+        }
         try {
             await kirimOtp(email, kode);
         } catch {
             throw new KesalahanApi(503, 'Pengiriman email gagal. Silakan coba lagi.');
         }
-        return { id_pengguna: id, tantangan, berlaku_detik: 300, kirim_ulang_detik: 60 };
+        return { id_pengguna: id, tantangan, berlaku_detik: 300, kirim_ulang_detik: jedaOtp };
     }
 
     // Tentukan angkatan di server dan abaikan peran atau status kiriman pengguna.
@@ -82,11 +77,18 @@ export function layananAuth({ pool, kirimOtp, rahasia, domain }) {
         };
         const garam = randomBytes(16).toString('hex');
         const hash = await hashSandi(data.kata_sandi, garam);
-        return pengguna.transaksi(pool, async db => {
+        // Satu INSERT cukup untuk demo. Mode biasa juga harus mengirim kode sebelum commit.
+        async function daftar(db) {
             const id = await pengguna.daftar(db, akun, garam + ':' + hash.toString('hex'));
             if (!id) throw new KesalahanApi(400, 'Program studi tidak sesuai dengan fakultas.');
-            return terbitkan(db, id, email);
-        });
+            return demo ? hasilDemo(id) : terbitkan(db, id, email);
+        }
+        try {
+            return await (demo ? daftar(pool) : transaksi(pool, daftar));
+        } catch (error) {
+            if (error.code === 'ER_DUP_ENTRY') throw new KesalahanApi(409, 'Email atau NIM sudah terdaftar.');
+            throw error;
+        }
     }
 
     // Login dan pengiriman ulang sama-sama memerlukan kata sandi yang benar.
@@ -99,7 +101,11 @@ export function layananAuth({ pool, kirimOtp, rahasia, domain }) {
         if (aktual.length !== tersimpan.length || !timingSafeEqual(aktual, tersimpan)) {
             throw new KesalahanApi(401, 'Email atau kata sandi salah.');
         }
-        return pengguna.transaksi(pool, db => terbitkan(db, akun.id, email));
+        if (demo) {
+            if (!bolehDemo(akun)) throw new KesalahanApi(403, 'Akun ini memerlukan mode OTP.');
+            return hasilDemo(akun.id);
+        }
+        return transaksi(pool, db => terbitkan(db, akun.id, email));
     }
 
     // Kembalikan penolakan setelah commit supaya hitungan kesalahan tidak ikut dibatalkan.
@@ -110,11 +116,11 @@ export function layananAuth({ pool, kirimOtp, rahasia, domain }) {
             typeof tantangan !== 'string' || !/^[a-f0-9]{64}$/.test(tantangan)) {
             throw new KesalahanApi(400, 'Format OTP atau tantangan tidak valid.');
         }
-        const berhasil = await pengguna.transaksi(pool, async db => {
+        const hasil = await transaksi(pool, async db => {
             const akun = await pengguna.kunciOtp(db, id);
             if (!akun?.berlaku || !akun.otp_hash) return false;
             const [token, hash] = akun.otp_hash.split(':');
-            if (token !== hashOtp(rahasia, tantangan)) return false;
+            if (token !== hashOtp(rahasia, tantangan) || !/^[a-f0-9]{64}$/.test(hash)) return false;
             if (akun.jumlah_percobaan_otp >= 5) {
                 throw new KesalahanApi(429, 'Batas percobaan tercapai. Minta kode baru.');
             }
@@ -124,11 +130,23 @@ export function layananAuth({ pool, kirimOtp, rahasia, domain }) {
                 return false;
             }
             await pengguna.verifikasi(db, id);
-            return true;
+            return akun;
         });
-        if (!berhasil) throw new KesalahanApi(401, 'OTP salah atau sudah tidak berlaku.');
+        if (!hasil) throw new KesalahanApi(401, 'OTP salah atau sudah tidak berlaku.');
+        // Persetujuan simulasi tidak berlaku setelah aktivasi email resmi.
+        const buktiDemo = !hasil.sudah_terverifikasi && hasil.tautan_bukti_sementara;
+        if (buktiDemo) await bersihkan(storage, 'bukti', buktiDemo);
         return id;
     }
 
-    return { registrasi, login, verifikasi };
+    // Cookie satu host dapat ikut terkirim ke port demo dan presentasi yang berbeda.
+    async function profil(id) {
+        const akun = await pengguna.profil(pool, id);
+        if (!akun?.email_kampus.endsWith('@' + domain)) return null;
+        if (demo ? !bolehDemo(akun) : !akun.sudah_terverifikasi) return null;
+        if (demo && await adminDemo?.(akun)) akun.peran = 'ADMIN';
+        return akun;
+    }
+
+    return { demo, registrasi, login, verifikasi, profil };
 }

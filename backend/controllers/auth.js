@@ -1,5 +1,4 @@
-import { profil } from '../repositories/pengguna.js';
-import { KesalahanApi } from '../services/auth.js';
+import { KesalahanApi } from '../services/validasi.js';
 
 const durasi = 8 * 60 * 60 * 1000;
 
@@ -13,30 +12,38 @@ function opsiCookie(req) {
     };
 }
 
-// Terbitkan sesi hanya sesudah OTP berhasil dikonsumsi di database.
-export function pengendaliAuth(auth, pool) {
-    // Informasi tantangan dikirim lewat API, kode hanya lewat email.
-    async function registrasi(req, res) {
-        res.status(201).json(await auth.registrasi(req.body ?? {}));
-    }
-
-    // Pengiriman ulang menghasilkan tantangan pengganti.
-    async function login(req, res) {
-        res.json(await auth.login(req.body ?? {}));
-    }
+// Tandai mode pada cookie bertanda tangan agar sesi demo tidak berlaku di mode normal.
+export function pengendaliAuth(auth) {
+    const { demo } = auth;
 
     // Batas waktu ditandatangani agar server dapat menolak cookie kedaluwarsa.
+    function buatSesi(req, res, id) {
+        const sesi = { id, demo, berakhir: Date.now() + durasi };
+        res.cookie('unive', sesi, { ...opsiCookie(req), signed: true, maxAge: durasi });
+    }
+
+    // Registrasi, login, dan kirim ulang menghasilkan tantangan atau sesi demo.
+    function mulai(aksi, status) {
+        return async (req, res) => {
+            const hasil = await aksi(req.body ?? {});
+            if (demo) buatSesi(req, res, hasil.id_pengguna);
+            res.status(status).json(hasil);
+        };
+    }
+
+    // Mode biasa baru membuka sesi setelah verifikasi kode.
     async function otp(req, res) {
         const id = await auth.verifikasi(req.body ?? {});
-        const sesi = { id, berakhir: Date.now() + durasi };
-        res.cookie('unive', sesi, { ...opsiCookie(req), signed: true, maxAge: durasi });
+        buatSesi(req, res, id);
         res.json({ pesan: 'Verifikasi berhasil.' });
     }
 
     // Ambil data terbaru sehingga perubahan peran langsung berlaku.
     async function wajibMasuk(req, res, next) {
         const sesi = req.signedCookies.unive;
-        if (sesi?.berakhir > Date.now()) req.pengguna = await profil(pool, sesi.id);
+        if (sesi?.berakhir > Date.now() && sesi.demo === demo) {
+            req.pengguna = await auth.profil(sesi.id);
+        }
         if (!req.pengguna) throw new KesalahanApi(401, 'Silakan masuk kembali.');
         next();
     }
@@ -47,5 +54,5 @@ export function pengendaliAuth(auth, pool) {
         res.sendStatus(204);
     }
 
-    return { registrasi, login, otp, wajibMasuk, logout };
+    return { registrasi: mulai(auth.registrasi, 201), login: mulai(auth.login, 200), otp, wajibMasuk, logout };
 }

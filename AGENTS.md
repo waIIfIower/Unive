@@ -1,16 +1,46 @@
-# Panduan kerja Unive
+# Repository Guidelines
 
-## Sebelum menjawab atau menjalankan perubahan
+## Ruang lingkup dan instruksi agen
 
-1. Periksa seluruh ketentuan soal tugas mandiri, lampiran yang tersedia, instruksi terbaru pengguna, dan `PLAN.md`. Cocokkan permintaan dengan setiap persyaratan yang berlaku, termasuk batas tahap dan hasil yang diminta.
-2. Bedakan aturan dosen, pilihan desain pengguna, dan contoh teknologi dalam materi. PDF `3-Layer Web Application Architecture.pdf` menjadi acuan konsep tiga lapis. Ketentuan PHP Native dan studi kasus pelanggan pada tugas kelompok berlaku untuk tugas kelompok tersebut.
-3. Jika arahan baru berpotensi melanggar ketentuan tugas, jelaskan benturannya sebelum mengubah proyek. Jika sumber penting tidak tersedia, sebutkan keterbatasannya dan minta klarifikasi hanya bila diperlukan untuk mengambil keputusan.
-4. Kerjakan hanya tahap yang diminta. Verifikasi hasil terhadap soal dan kriteria tahap sebelum mencentang progres. Laporkan pengujian yang berhasil serta bagian yang masih tertunda.
+Sebelum bertindak, cocokkan instruksi terbaru dengan soal mandiri, lampiran, dan `PLAN.md`. Gunakan `3-Layer Web Application Architecture.pdf` sebagai acuan tiga lapis. PHP Native dan studi kasus pelanggan berlaku untuk tugas kelompok. Jelaskan konflik atau sumber yang hilang sebelum melanjutkan. Kerjakan hanya tahap yang diminta. Verifikasi sebelum mencentang progres. Laporkan uji tertunda.
 
-## Ketentuan dan keputusan proyek
+## Struktur proyek
 
-- Gunakan bahasa Indonesia dalam komunikasi dan komentar kode. Tulis SQL, backend, dan frontend secara terstruktur dengan komentar yang jelas pada setiap bagian dan fungsi.
-- Unive adalah aplikasi web tugas mandiri untuk mahasiswa UPI. Terapkan tiga lapisan presentasi, logika bisnis, dan data.
-- Aturan tugas web mewajibkan framework JavaScript, akses data melalui API Node.js atau FastAPI, serta penyimpanan cloud. Unive menggunakan React, Vite, Tailwind CSS, dan REST API Node.js dengan Express.
-- Gunakan Cloud MySQL untuk delapan tabel relasional berbahasa Indonesia. Simpan PDF dan gambar di Supabase Storage dengan dua bucket privat terpisah untuk arsip dan bukti verifikasi. MySQL menyimpan metadata dan URL objek. Seluruh akses aplikasi ke data dan berkas melewati backend.
-- Keputusan hosting frontend dan backend terpisah dari pilihan penyimpanan. Pertahankan Cloud MySQL dan Supabase Storage kecuali pengguna secara eksplisit menyetujui perubahan.
+- **Presentasi** — `frontend/src/` memuat React dan Tailwind CSS. Halaman di `pages/`, klien REST di `api/client.js`, dan logo `unive.svg` di samping `main.jsx`.
+- **Logika bisnis** — `backend/app.js` memasang rute Express. Letakkan penanganan HTTP di `controllers/` dan validasi serta aturan izin di `services/`.
+- **Data** — `backend/repositories/` mengakses Cloud MySQL dan Supabase Storage. Terapkan `database/schema.sql` sebelum `database/seed.sql`. Dokumen contoh ada di `database/simulasi/`.
+
+## Pengembangan dan build
+
+Dari akar repositori, jalankan perintah berikut. Salin `backend/.env.example` ke `backend/.env` sesuai `README.md`.
+
+| Perintah | Fungsi |
+|---|---|
+| `npm --prefix backend ci` dan `npm --prefix frontend ci` | Pasang dependensi terkunci. |
+| `npm --prefix backend start` | API pada port 3000. |
+| `npm --prefix frontend run dev` | Vite di terminal kedua, proxy `/api`. |
+| `npm --prefix frontend run build` | Bangun aset ke `frontend/dist/`. |
+| `npm --prefix backend run presentasi` | Demo HTTPS lokal setelah build, port 3443. |
+
+## Gaya kode
+
+Gunakan bahasa Indonesia untuk komunikasi dan komentar setiap bagian serta fungsi. Ikuti indentasi empat spasi, modul ES, dan petik tunggal JavaScript. Gunakan PascalCase untuk komponen React, camelCase untuk fungsi, serta snake_case Indonesia untuk tabel dan kolom. Belum ada linter atau formatter terkonfigurasi.
+
+## Pengujian
+
+Gunakan `node:test` dan `node:assert/strict` di `backend/test/`. Ikuti pola `auth.test.js` untuk suite dan `katalog.js` untuk modul pendukung.
+
+```sh
+# Ganti jalur dengan soket MySQL khusus pengujian.
+UNIVE_TEST_SOCKET=/jalur/mysql-uji.sock npm --prefix backend test
+```
+
+Tanpa soket, uji integrasi dilewati. Tidak ada ambang cakupan numerik. Uji alur berhasil dan penolakan akses. Periksa perubahan UI di desktop dan ponsel.
+
+## Keamanan
+
+Arahkan semua akses data melalui backend. Pertahankan delapan tabel MySQL untuk metadata dan URL serta dua bucket privat terpisah untuk arsip dan bukti. Perubahan penyimpanan memerlukan persetujuan pengguna. Jangan commit kredensial atau kunci privat. Batasi demo tanpa OTP ke loopback.
+
+## Commit dan pull request
+
+Riwayat hanya memuat `initial commit`. Gunakan judul seperti `Perbaiki filter tahun ujian`. Jelaskan tujuan, hasil uji, perubahan konfigurasi atau SQL, dan tautkan isu terkait bila ada. Sertakan tangkapan layar untuk perubahan UI.
